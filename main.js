@@ -1520,6 +1520,7 @@ let questionResultFilter = "all";
 let editingQuestionBankQuestionId = null;
 
 let questionEditorOptions = [];
+let questionEditorSaving = false;
 
 let selectedHighYieldNoteId = null;
 
@@ -4055,35 +4056,20 @@ async function searchQuestionHighYieldNotes() {
             );
 
 
-        results.innerHTML =
-            notes
-                .map(note => `
-
-                    <button
-                        type="button"
-
-                        class="qb-hy-search-result"
-
-                        onclick="
-                            selectQuestionHighYieldNote(
-                                ${note.id},
-                                '${escapeHtml(
-                                    note.title
-                                )
-                                .replace(
-                                    /'/g,
-                                    "\\'"
-                                )}'
-                            )
-                        "
-                    >
-                        ${escapeHtml(
-                            note.title
-                        )}
-                    </button>
-
-                `)
-                .join("");
+        // Use DOM listeners instead of building JavaScript in HTML attributes.
+        // Titles may contain apostrophes, quotes or backslashes.
+        if (qs("qbHighYieldSearch").value.trim() !== query) return;
+        results.replaceChildren();
+        for (const note of notes) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "qb-hy-search-result";
+            button.textContent = note.title || "";
+            button.addEventListener("click", () =>
+                selectQuestionHighYieldNote(note.id, note.title || "")
+            );
+            results.appendChild(button);
+        }
 
     }
 
@@ -4163,189 +4149,98 @@ function clearQuestionHighYieldNote() {
 
 }
 
-async function saveQuestionFromEditor(
-    status
-) {
+async function saveQuestionFromEditor(status) {
+    if (questionEditorSaving) return;
 
+    const field = id => (qs(id)?.value || "").trim();
+    const enteredOptions = questionEditorOptions.map(option => ({
+        text: String(option.text ?? "").trim(),
+        explanation: String(option.explanation ?? "").trim(),
+        is_correct: Boolean(option.is_correct),
+    }));
+
+    // The editor starts with five empty slots, while the API allows two or more.
+    // Ignore truly unused slots but never silently discard an explanation.
+    if (enteredOptions.some(option => !option.text && option.explanation)) {
+        alert("Add answer text to each option that has an explanation.");
+        return;
+    }
+    const options = enteredOptions.filter(option => option.text);
     const payload = {
-
-        internal_title:
-            qs("qbEditorInternalTitle")
-                .value
-                .trim(),
-
-        module_id:
-            Number(
-                qs("qbEditorModule")
-                    .value
-            ),
-
-        topic_id:
-            qs("qbEditorTopic")
-                .value
-                ? Number(
-                    qs("qbEditorTopic")
-                        .value
-                )
-                : null,
-
-        difficulty:
-            qs("qbEditorDifficulty")
-                .value,
-
-        stem:
-            qs("qbEditorStem")
-                .value
-                .trim(),
-
-        overall_explanation:
-            qs(
-                "qbEditorOverallExplanation"
-            )
-                .value
-                .trim(),
-
-        correct_answer_explanation:
-            qs(
-                "qbEditorCorrectExplanation"
-            )
-                .value
-                .trim(),
-
-        key_learning_point:
-            qs(
-                "qbEditorLearningPoint"
-            )
-                .value
-                .trim(),
-
-        clinical_tip:
-            qs(
-                "qbEditorClinicalTip"
-            )
-                .value
-                .trim(),
-
-        common_mistake:
-            qs(
-                "qbEditorCommonMistake"
-            )
-                .value
-                .trim(),
-
-        fy1_safety_point:
-            qs(
-                "qbEditorSafetyPoint"
-            )
-                .value
-                .trim(),
-
-        references:
-            qs(
-                "qbEditorReferences"
-            )
-                .value
-                .trim(),
-
+        internal_title: field("qbEditorInternalTitle"),
+        module_id: Number(field("qbEditorModule")),
+        topic_id: Number(field("qbEditorTopic")) || null,
+        difficulty: field("qbEditorDifficulty"),
+        stem: field("qbEditorStem"),
+        overall_explanation: field("qbEditorOverallExplanation"),
+        correct_answer_explanation: field("qbEditorCorrectExplanation"),
+        key_learning_point: field("qbEditorLearningPoint"),
+        clinical_tip: field("qbEditorClinicalTip"),
+        common_mistake: field("qbEditorCommonMistake"),
+        fy1_safety_point: field("qbEditorSafetyPoint"),
+        references: field("qbEditorReferences"),
         status,
-
-        options:
-            questionEditorOptions
-                .map(option => ({
-                    text:
-                        option.text
-                            .trim(),
-
-                    explanation:
-                        option.explanation
-                            .trim(),
-
-                    is_correct:
-                        option.is_correct,
-                })),
-
-        primary_high_yield_note_id:
-            selectedHighYieldNoteId,
-
-        high_yield_anchor:
-            qs(
-                "qbHighYieldAnchor"
-            )
-                .value
-                .trim(),
-
+        options,
+        primary_high_yield_note_id: selectedHighYieldNoteId,
+        high_yield_anchor: field("qbHighYieldAnchor"),
     };
 
-
-    if (
-        !payload.module_id
-        ||
-        !payload.stem
-    ) {
-
-        alert(
-            "Module and question stem are required."
-        );
-
+    if (!payload.module_id || !payload.stem) {
+        alert("Module and question stem are required.");
         return;
-
+    }
+    if (options.length < 2) {
+        alert("Enter at least two answer options. Unused blank slots may be left empty.");
+        return;
+    }
+    if (new Set(options.map(option => option.text.toLowerCase())).size !== options.length) {
+        alert("Duplicate answer options are not allowed.");
+        return;
+    }
+    if (options.filter(option => option.is_correct).length !== 1) {
+        alert("Select exactly one of the filled answer options as correct.");
+        return;
     }
 
-
+    const questionId = editingQuestionBankQuestionId;
+    questionEditorSaving = true;
+    const buttons = Array.from(document.querySelectorAll("#questionEditorPage .qb-editor-actions button"));
+    buttons.forEach(button => button.disabled = true);
+    let result;
     try {
-
-        if (
-            editingQuestionBankQuestionId
-        ) {
-
-            await api(
-                `/api/admin/question-bank/question/${editingQuestionBankQuestionId}`,
-                {
-                    method: "PUT",
-
-                    body:
-                        JSON.stringify(
-                            payload
-                        )
-                }
-            );
-
-        }
-
-        else {
-
-            await api(
-                "/api/admin/question-bank/question",
-                {
-                    method: "POST",
-
-                    body:
-                        JSON.stringify(
-                            payload
-                        )
-                }
-            );
-
-        }
-
-
-        alert(
-            status === "draft"
-                ? "Draft saved."
-                : "Question published."
+        result = await api(
+            questionId
+                ? "/api/admin/question-bank/question/" + questionId
+                : "/api/admin/question-bank/question",
+            {
+                method: questionId ? "PUT" : "POST",
+                body: JSON.stringify(payload),
+            }
         );
-
-
-        showQuestionBankAdmin();
-
+    } catch (err) {
+        let message = err.message || "Unknown error";
+        try { message = JSON.parse(message).message || message; } catch (_) {}
+        alert("Could not save question: " + message);
+        return;
+    } finally {
+        questionEditorSaving = false;
+        buttons.forEach(button => button.disabled = false);
     }
 
-    catch (err) {
-
-        alert(
-            "Could not save question: "
-            + err.message
-        );
+    // The server accepted the save. A refresh error must not suggest retrying
+    // the POST (which could create a duplicate question).
+    const savedId = questionId || result?.id;
+    if (savedId) editingQuestionBankQuestionId = savedId;
+    alert(status === "draft" ? "Draft saved." : "Question published.");
+    for (const id of ["qbAdminSearch", "qbAdminModuleFilter", "qbAdminDifficultyFilter", "qbAdminStatusFilter"]) {
+        const input = qs(id);
+        if (input) input.value = "";
+    }
+    try {
+        await showQuestionBankAdmin();
+    } catch (err) {
+        console.error("Question saved but list refresh failed:", err);
+        alert("Question saved. Return to the Question Bank list to refresh it.");
     }
 }
 
