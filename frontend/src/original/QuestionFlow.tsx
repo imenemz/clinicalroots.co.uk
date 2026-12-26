@@ -1,19 +1,22 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import {api,message} from '../lib/api';
-import type {Module,Question,Session,SessionSummary,Result,User,Feedback} from '../lib/types';
+import type {Module,Question,Session,Result,User,Feedback} from '../lib/types';
 import {useLoad} from '../lib/useLoad';
 import {invokeLegacy} from './bridge';
+import {StudentDashboard,type ReviewFilter} from './StudentDashboard';
 const titleCase=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1);
 const path=(token:string)=>'/question-bank/session/'+encodeURIComponent(token);
 const errorStyle={color:'var(--danger)',margin:'1rem 0'};
 const errorBox=(m:string)=>m?<p role="alert" style={errorStyle}>{m}</p>:null;
 const show=(page:string)=>invokeLegacy('switchView',page);
-function Landing({user,openSession,onResult,version}:{user:User|null;openSession:(token:string)=>void;onResult:(token:string)=>void;version:number}){
+function Landing({user,openSession,onResult,version}:{user:User|null;openSession:(token:string)=>void;onResult:(token:string,filter?:ReviewFilter)=>void;version:number}){
  const modules=useLoad<Module[]>('/question-bank/modules?refresh='+version);
  const features=useLoad<Record<string,string>>('/site-features?refresh='+version);
- const history=useLoad<SessionSummary[]>(user?'/question-bank/sessions?refresh='+version:null);
+
  const [selected,setSelected]=useState<number[]>([]),[diff,setDiff]=useState(['easy','medium','hard']),[count,setCount]=useState<number|'all'>(5),[order,setOrder]=useState('random'),[available,setAvailable]=useState<number|null>(0),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const lock=useRef(false);
+ const lock=useRef(false),builder=useRef<HTMLDivElement>(null);
+ function jump(){builder.current?.scrollIntoView({behavior: 'smooth',block:'start'})}
+ function practice(id:number){const module=modules.data?.find(m=>m.id===id);if(!module||!module.question_count){setError('This module currently has no available questions.');jump();return}setSelected([id]);setDiff(['easy','medium','hard']);setCount(module.question_count<5?'all':5);jump()}
  useEffect(()=>{const ctrl=new AbortController();setError('');if(!selected.length||!diff.length){setAvailable(0);return}setAvailable(null);api<{count:number}>('/question-bank/available-count','POST',{module_ids:selected,difficulties:diff},ctrl.signal).then(r=>{if(!ctrl.signal.aborted)setAvailable(r.count)}).catch(e=>{if(!ctrl.signal.aborted)setError(message(e))});return()=>ctrl.abort()},[selected,diff]);
  const allowed=!!user&&(user.role==='admin'||(features.data?.question_bank==='available'&&user.subscription_plan==='premium'&&user.subscription_status==='active'&&(!user.subscription_expires_at||new Date(user.subscription_expires_at)>new Date())));
  function toggle<T>(values:T[],v:T,set:(x:T[])=>void){set(values.includes(v)?values.filter(x=>x!==v):[...values,v])}
@@ -21,7 +24,8 @@ function Landing({user,openSession,onResult,version}:{user:User|null;openSession
  const valid=selected.length>0&&diff.length>0&&available!==null&&available>0&&(count==='all'||count<=available);
  return <div className="qb-container">
  <button className="back-btn" onClick={()=>invokeLegacy('showTools')}>← Back to Guide</button>
- <div className="qb-page-heading"><div><span className="qb-eyebrow">CLINICALROOTS QUESTION BANK</span><h1>Build your question session</h1><p>Choose the modules, number of questions and difficulty you want to practise.</p></div></div>
+ {allowed&&<StudentDashboard version={version} onNew={jump} onPractice={practice} onResume={openSession} onReview={onResult}/>}
+ <div ref={builder} className="qb-page-heading" style={{scrollMarginTop:'calc(var(--qb-nav-height, 80px) + 1rem)'}}><div><span className="qb-eyebrow">CLINICALROOTS QUESTION BANK</span><h1>Build your question session</h1><p>Choose the modules, number of questions and difficulty you want to practise.</p></div></div>
  {errorBox(modules.error||features.error)}
  <section className="qb-config-section"><div className="qb-section-heading"><div><h2>1. Choose modules</h2><p id="qbSelectedModuleCount">{selected.length} module{selected.length===1?'':'s'} selected</p></div><div className="qb-inline-actions"><button className="qb-text-button" onClick={()=>setSelected(modules.data?.map(m=>m.id)||[])}>Select All</button><button className="qb-text-button" onClick={()=>setSelected([])}>Clear Selection</button></div></div>
  <div id="qbModuleGrid" className="qb-module-grid">{modules.data?.map(m=><button key={m.id} className={'qb-module-card'+(selected.includes(m.id)?' selected':'')} onClick={()=>toggle(selected,m.id,setSelected)} aria-pressed={selected.includes(m.id)}><strong>{m.name}</strong><span>{m.question_count} questions</span></button>)}</div></section>
@@ -33,7 +37,7 @@ function Landing({user,openSession,onResult,version}:{user:User|null;openSession
  </div>
  <section className="qb-session-summary"><h2>Your session</h2><div id="qbSessionSummary">{selected.length?<><p><strong>Modules:</strong> {modules.data?.filter(m=>selected.includes(m.id)).map(m=>m.name).join(', ')}</p><p><strong>Questions:</strong> {count==='all'?'All available ('+(available??0)+')':count}</p><p><strong>Difficulty:</strong> {diff.length===3?'Mixed':diff.map(titleCase).join(', ')}</p><p><strong>Mode:</strong> Tutor</p></>:'Select at least one module to continue.'}</div>
  {errorBox(error)}<button id="qbStartButton" className="btn btn-primary qb-start-button" disabled={!valid||busy} onClick={start}>{busy?'Starting…':'Start Questions'}</button></section>
- {user&&(history.data?.length||history.error||history.loading)?<section className="qb-config-section" style={{marginTop:'1.5rem'}}><h2>Saved sessions</h2><p>Pick up where you left off. Your progress is saved to your account.</p>{errorBox(history.error)}{history.data?.map(s=><div key={s.session_token} className="qb-performance-row"><div className="qb-performance-row-top"><strong>{s.status==='active'?'In progress':'Completed'}</strong><span>{s.answered}/{s.total_questions} answered</span></div><div className="qb-inline-actions"><button className="btn btn-secondary" onClick={()=>s.status==='active'?openSession(s.session_token):onResult(s.session_token)}>{s.status==='active'?'Resume session':'View results'}</button></div></div>)}</section>:null}
+
  </div>
 }
 function FeedbackDisplay({feedback,question}:{feedback:Feedback;question:Question}){
@@ -67,21 +71,31 @@ function Practice({token,onFinish,onExit}:{token:string;onFinish:(token:string)=
  <div className="qb-navigator-legend">{['Current','Answered','Flagged','Unanswered'].map(v=><span key={v}><i className={'qb-dot '+v.toLowerCase()}/>{v}</span>)}</div><button className="btn btn-danger qb-end-session" disabled={busy||!session} onClick={finish}>End Session</button></aside></div>
 }
 function Performance({data}:{data:Record<string,{correct:number;total:number}>}){return <>{Object.entries(data).map(([name,s])=>{const pct=s.total?Math.round(s.correct/s.total*100):0;return <div key={name} className="qb-performance-row"><div className="qb-performance-row-top"><strong>{name}</strong><span>{s.correct} / {s.total} ({pct}%)</span></div><div className="qb-performance-bar"><div className="qb-performance-fill" style={{width:pct+'%'}}/></div></div>})}</>}
-function Results({token,onBack}:{token:string;onBack:()=>void}){
- const result=useLoad<Result>(path(token)+'/results');const r=result.data;const [filter,setFilter]=useState('all');
+function ReviewAnswer({token,position}:{token:string;position:number}){
+ const [expanded,setExpanded]=useState(false);
+ const detail=useLoad<Question>(expanded?path(token)+'/question/'+position:null);
+ const q=detail.data;
+ return <><button className="qb-text-button" aria-expanded={expanded} onClick={()=>setExpanded(e=>!e)}>{expanded?'Hide explanation':'Review answer'}</button>{expanded&&<div>{errorBox(detail.error)}{detail.loading&&<p role="status">Loading explanation…</p>}{q?.submitted&&q.feedback&&<><p><strong>Your answer:</strong> {q.options.find(o=>o.id===q.selected_option_id)?.text??'Unavailable'}</p><p><strong>Correct answer:</strong> {q.options.find(o=>o.id===q.feedback?.correct_option_id)?.text??'Unavailable'}</p><FeedbackDisplay feedback={q.feedback} question={q}/></>}</div>}</>
+}
+function Results({token,onBack,initialFilter}:{token:string;onBack:()=>void;initialFilter:ReviewFilter}){
+ const result=useLoad<Result>(path(token)+'/results');const r=result.data;const [filter,setFilter]=useState<string>(initialFilter);
  const filtered=r?.questions.filter(q=>filter==='all'||(filter==='correct'&&q.correct===true)||(filter==='incorrect'&&q.correct===false)||(filter==='flagged'&&q.flagged)||(filter==='unanswered'&&!q.submitted));
  const elapsed=r?Math.floor(r.total_time_seconds/60)+':'+String(r.total_time_seconds%60).padStart(2,'0'):'0:00';
  return <div className="qb-results-container"><button className="back-btn" onClick={onBack}>← Back to Question Bank</button>{errorBox(result.error)}{r?<>
  <section className="qb-results-hero"><span className="qb-eyebrow">SESSION COMPLETE</span><h1>Your Results</h1><div className="qb-score-circle"><strong id="qbResultPercentage">{r.percentage}%</strong><span id="qbResultScore">{r.score} / {r.total}</span></div></section>
  <div className="qb-result-stat-grid">{[['Correct',r.correct,'qbResultCorrect'],['Incorrect',r.incorrect,'qbResultIncorrect'],['Unanswered',r.unanswered,'qbResultUnanswered'],['Total time',elapsed,'qbResultTime']].map(([label,value,id])=><div key={id} className="qb-result-stat"><strong id={String(id)}>{value}</strong><span>{label}</span></div>)}</div><section className="qb-results-section"><h2>Performance by module</h2><div id="qbModuleResults"><Performance data={r.modules}/></div></section><section className="qb-results-section"><h2>Performance by difficulty</h2><div id="qbDifficultyResults"><Performance data={r.difficulties}/></div></section>
- <section className="qb-results-section"><h2>Question review</h2><div className="qb-review-filters">{['all','incorrect','correct','flagged','unanswered'].map(f=><button key={f} onClick={()=>setFilter(f)} aria-pressed={filter===f}>{titleCase(f)}</button>)}</div><div id="qbResultQuestions">{filtered?.map(q=><div className="qb-result-question-row" key={q.position}><strong>Question {q.position}</strong><div className="qb-admin-question-meta">{[q.module,q.topic,q.correct===true?'✓ Correct':q.correct===false?'✕ Incorrect':'Unanswered'].filter(Boolean).join(' · ')}</div><p>{q.stem}</p></div>)}</div></section><div className="qb-results-actions"><button className="btn btn-primary" onClick={onBack}>Start New Session</button></div>
+ <section className="qb-results-section"><h2>Question review</h2><div className="qb-review-filters">{['all','incorrect','correct','flagged','unanswered'].map(f=><button key={f} onClick={()=>setFilter(f)} aria-pressed={filter===f}>{titleCase(f)}</button>)}</div><div id="qbResultQuestions">{filtered?.map(q=><div className="qb-result-question-row" key={q.position}><strong>Question {q.position}</strong><div className="qb-admin-question-meta">{[q.module,q.topic,q.correct===true?'✓ Correct':q.correct===false?'✕ Incorrect':'Unanswered'].filter(Boolean).join(' · ')}</div><p>{q.stem}</p>{q.submitted&&<ReviewAnswer token={token} position={q.position}/>}</div>)}</div></section><div className="qb-results-actions"><button className="btn btn-primary" onClick={onBack}>Start New Session</button></div>
  </>:result.loading?<p>Loading results…</p>:null}</div>
 }
 export function QuestionFlow(){
+ const [reviewFilter,setReviewFilter]=useState<ReviewFilter>('all');
+ const [navHeight,setNavHeight]=useState(80);
+ useEffect(()=>{const nav=document.querySelector('.navbar');if(!nav)return;const sync=()=>setNavHeight(Math.ceil(nav.getBoundingClientRect().height));sync();const observer=new ResizeObserver(sync);observer.observe(nav);return()=>observer.disconnect()},[]);
+ const navClearance={paddingTop:Math.max(0,navHeight-80),'--qb-nav-height':navHeight+'px'} as CSSProperties;
  const [view,setView]=useState('home'),[user,setUser]=useState<User|null>(null),[version,setVersion]=useState(0),[token,setToken]=useState<string|null>(null);
  useEffect(()=>{const onView=(e:Event)=>setView((e as CustomEvent<string>).detail);const onUser=(e:Event)=>{setUser((e as CustomEvent<User|null>).detail);setVersion(v=>v+1)};const onOpen=()=>setVersion(v=>v+1);window.addEventListener('clinicalroots:view',onView);window.addEventListener('clinicalroots:user',onUser);window.addEventListener('clinicalroots:question-bank',onOpen);return()=>{window.removeEventListener('clinicalroots:view',onView);window.removeEventListener('clinicalroots:user',onUser);window.removeEventListener('clinicalroots:question-bank',onOpen)}},[]);
  function openSession(t:string){setToken(t);show('questionSession')}
- function onResult(t:string){setToken(t);show('questionResults')}
+ function onResult(t:string,f:ReviewFilter='all'){setReviewFilter(f);setToken(t);show('questionResults')}
  function back(){invokeLegacy('showQuestionBank')}
- return <><div id="questionBankPage" className={'page'+(view==='questionBank'?'':' hidden')}>{view==='questionBank'&&<Landing key={version} version={version} user={user} openSession={openSession} onResult={onResult}/>}</div><div id="questionSessionPage" className={'page'+(view==='questionSession'?'':' hidden')}>{view==='questionSession'&&token&&user&&<Practice key={token} token={token} onFinish={onResult} onExit={back}/>}</div><div id="questionResultsPage" className={'page'+(view==='questionResults'?'':' hidden')}>{view==='questionResults'&&token&&user&&<Results key={token} token={token} onBack={back}/>}</div></>
+ return <><div id="questionBankPage" style={navClearance} className={'page'+(view==='questionBank'?'':' hidden')}>{view==='questionBank'&&<Landing key={version} version={version} user={user} openSession={openSession} onResult={onResult}/>}</div><div id="questionSessionPage" style={navClearance} className={'page'+(view==='questionSession'?'':' hidden')}>{view==='questionSession'&&token&&user&&<Practice key={token} token={token} onFinish={t=>onResult(t)} onExit={back}/>}</div><div id="questionResultsPage" style={navClearance} className={'page'+(view==='questionResults'?'':' hidden')}>{view==='questionResults'&&token&&user&&<Results key={token+reviewFilter} token={token} onBack={back} initialFilter={reviewFilter}/>}</div></>
 }

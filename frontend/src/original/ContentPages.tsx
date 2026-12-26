@@ -244,7 +244,7 @@ export function GuidePage() {
           </button>
         </div>
         <h1>{"Study Guide"}</h1>
-        <p>{"Study Guide secttion \"zain tell me what to put\""}</p>
+        <p>Plan your revision and practise clinical questions.</p>
       </div>
       <div className="categories">
         <div className="category-card">
@@ -252,7 +252,7 @@ export function GuidePage() {
             <i className="fas fa-book" style={{"color":"rgb(13, 148, 136)"}} />
           </div>
           <h3>{"Study Guide Generator"}</h3>
-          <p>{"Coming Soon - Generate personalized study guides from your notes \"should i keep this ??\""}</p>
+          <p>Coming Soon - Generate personalized study guides from your notes</p>
         </div>
         <div className="category-card" onClick={(event) => { invokeLegacy("showQuestionBank"); }}>
           <div className="category-icon">
@@ -261,12 +261,12 @@ export function GuidePage() {
           <h3>{"Question Bank"}</h3>
           <p>{"\n                        Practise clinical questions by module,\n                        combine topics and review detailed explanations.\n                    "}</p>
         </div>
-        <div className="category-card">
+        <div className="category-card" role="button" tabIndex={0} onClick={()=>invokeLegacy("showQuestionBank")} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();invokeLegacy("showQuestionBank")}}}>
           <div className="category-icon">
             <i className="fas fa-chart-line" style={{"color":"rgb(5, 150, 105)"}} />
           </div>
           <h3>{"Progress Tracker"}</h3>
-          <p>{"Coming Soon - Track your learning progress across specialties"}</p>
+          <p>{"Track your question bank scores, saved sessions and revision progress."}</p>
         </div>
       </div>
     </div>
@@ -323,7 +323,7 @@ export function AboutPage() {
           <h3 style={{"marginTop":"2rem"}}>{"Contact Information"}</h3>
           <p>
 {"For questions or feedback, please contact us at: "}
-            <strong>{"contact@clinicalroot.co.uk"}</strong>
+            <strong>{"contact@clinicalroots.co.uk"}</strong>
           </p>
         </div>
       </div>

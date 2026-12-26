@@ -57,7 +57,7 @@ export function Navigation() {
                 </a>
                 <a id="navQuestionBankLink" href="#" onClick={(event) => { invokeLegacy("hideUserMenu"); invokeLegacy("showQuestionBank"); }} className="hidden">
                   <i className="fas fa-list-check" />
-{" Question Bank"}
+{" Question Bank & Progress"}
                 </a>
                 <a href="#" onClick={(event) => { invokeLegacy("hideUserMenu"); invokeLegacy("handleLogout"); }}>
                   <i className="fas fa-right-from-bracket" />

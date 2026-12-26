@@ -4076,3 +4076,19 @@
         
         
     
+/* Student dashboard: reuse the question bank's existing colors, borders and metrics. */
+.qb-student-dashboard { margin-bottom: 1.5rem; }
+.qb-student-dashboard .qb-result-stat-grid { margin: 1rem 0; }
+.qb-student-dashboard .qb-results-section { margin: 1rem 0 0; min-width: 0; }
+.qb-dashboard-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
+.qb-dashboard-days { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:.5rem; margin-top:1rem; }
+.qb-dashboard-days>div { display:flex; flex-direction:column; gap:.3rem; padding:.75rem; border:1px solid var(--border-color); border-radius:.5rem; }
+.qb-dashboard-history { padding:.9rem 0; border-bottom:1px solid var(--border-color); }
+.qb-dashboard-history .qb-inline-actions { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.5rem; }
+.qb-student-dashboard .qb-performance-row-top { gap:.6rem; flex-wrap:wrap; }
+.qb-student-dashboard .qb-section-heading { gap:.75rem; flex-wrap:wrap; }
+.qb-dashboard-note { font-size:.9rem; }
+@media(max-width:768px) { .qb-dashboard-columns { grid-template-columns:1fr; } }
+.qb-review-filters button[aria-pressed="true"] { border-color:var(--primary); background:var(--primary); color:var(--card-bg); font-weight:600; }
+.qb-review-filters button:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+.qb-student-dashboard { scroll-margin-top:calc(var(--qb-nav-height,80px) + 1rem); }
