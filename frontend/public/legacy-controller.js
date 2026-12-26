@@ -1764,25 +1764,33 @@ async function adminAddQuestionTopic() {
     alert("Topic created." );
 
 }
+let questionEditorOpening = false;
 async function showQuestionEditor(questionId = null) {
-    if (!currentUser || currentUser.role !== "admin") return;
-
-    switchView("questionEditor");
-
-    editingQuestionBankQuestionId = questionId;
-    selectedHighYieldNoteId = null;
-    selectedHighYieldNoteTitle = "";
-
-    await loadQuestionBankModules();
-
-    fillQuestionEditorModules();
-
-    if (questionId) {
-        qs("qbEditorHeading").textContent = "Edit Question";
-        await loadQuestionIntoEditor(questionId);
-    } else {
-        qs("qbEditorHeading").textContent = "New Question";
-        resetQuestionEditor();
+    if (!currentUser || currentUser.role !== "admin" || questionEditorOpening) return;
+    questionEditorOpening = true;
+    const sourcePage = document.querySelector(".page:not(.hidden)");
+    try {
+        editingQuestionBankQuestionId = questionId;
+        selectedHighYieldNoteId = null;
+        selectedHighYieldNoteTitle = "";
+        await loadQuestionBankModules();
+        fillQuestionEditorModules();
+        if (questionId) {
+            qs("qbEditorHeading").textContent = "Edit Question";
+            await loadQuestionIntoEditor(questionId);
+        } else {
+            qs("qbEditorHeading").textContent = "New Question";
+            resetQuestionEditor();
+        }
+        // Do not expose empty fields before the async reset, or steal focus after another navigation.
+        if (currentUser?.role === "admin" && sourcePage === document.querySelector(".page:not(.hidden)")) {
+            switchView("questionEditor");
+        }
+    } catch (err) {
+        console.error("Could not open question editor:", err);
+        alert("Could not open the question editor. Please try again.");
+    } finally {
+        questionEditorOpening = false;
     }
 }
 
